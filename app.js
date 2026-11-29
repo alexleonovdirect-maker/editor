@@ -139,15 +139,21 @@ function h(tag, props = {}, ...children) {
 const app = document.getElementById('app');
 const show = (...nodes) => app.replaceChildren(...nodes.filter((n) => n != null && n !== false));
 
-// Поле растёт по тексту; страница при этом не прыгает.
-function autosize(ta) {
+// Поле растёт по тексту. Во время набора оно только растёт (без промежуточного сжатия — иначе страница
+// на миг укорачивается и экран дёргается). Подогнать точно, в том числе уменьшить, — fit = true.
+function autosize(ta, fit = false) {
+  if (!fit) {
+    if (ta.scrollHeight > ta.clientHeight) ta.style.height = ta.scrollHeight + 'px';
+    return;
+  }
   const y = window.scrollY;
   ta.style.height = 'auto';
   ta.style.height = ta.scrollHeight + 'px';
   window.scrollTo(0, y);
 }
 
-// Строка, где стоит курсор, держится в верхней части видимой области — над клавиатурой и строкой состояния.
+// Строка, где стоит курсор, не уходит под клавиатуру и строку состояния: страница сдвигается ровно настолько,
+// чтобы строка встала над ними, — по строчке за раз, без рывков.
 // Положение курсора меряем «зеркалом»: невидимым блоком с тем же текстом и той же шириной.
 const mirror = h('div', { 'aria-hidden': 'true' });
 Object.assign(mirror.style, { position: 'absolute', top: '0', left: '-9999px', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'normal' });
@@ -169,12 +175,13 @@ function keepCaretVisible(ta) {
     const viewH = vv ? vv.height : window.innerHeight;
     const viewTop = vv ? vv.offsetTop : 0;
     const status = app.querySelector('.status');
-    const bottomGap = (status ? status.offsetHeight : 0) + lineH * 3;
-    const caretY = ta.getBoundingClientRect().top + mark.offsetTop - viewTop;   // от верха видимой области
+    const bottom = viewH - (status ? status.offsetHeight : 0) - Math.round(lineH * 0.5);  // нижняя граница видимого
+    const caretY = ta.getBoundingClientRect().top + mark.offsetTop - viewTop;            // от верха видимой области
 
-    if (caretY + lineH > viewH - bottomGap || caretY < lineH) {
-      window.scrollBy(0, caretY - Math.round(viewH * 0.35));
-    }
+    let shift = 0;
+    if (caretY + lineH > bottom) shift = caretY + lineH - bottom;     // строка ушла вниз — подтянуть ровно до границы
+    else if (caretY < lineH) shift = caretY - lineH;                 // ушла вверх за экран
+    if (Math.abs(shift) >= 1) window.scrollBy(0, Math.round(shift));
   });
 }
 
@@ -293,17 +300,17 @@ function renderEditor(doc) {
       touch(doc);
     },
     // На телефоне при касании текста выезжает клавиатура — поднимаем строку сразу и после того, как она выехала.
-    onfocus: () => { if (touchScreen()) { keepCaretVisible(text); setTimeout(() => keepCaretVisible(text), 350); } },
-    onclick: () => { if (touchScreen()) keepCaretVisible(text); },
+    onfocus: () => { if (touchScreen()) setTimeout(() => keepCaretVisible(text), 350); },
+    onblur: () => autosize(text, true),
   });
 
   const title = h('textarea', {
     class: 'title-input', rows: 1, value: doc.title, placeholder: 'Название',
     spellcheck: false, 'aria-label': 'Название',
-    oninput: () => { doc.title = title.value.replace(/\n/g, ' '); title.value = doc.title; autosize(title); touch(doc); },
+    oninput: () => { doc.title = title.value.replace(/\n/g, ' '); title.value = doc.title; autosize(title, true); touch(doc); },
     onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); text.focus(); } },
   });
-  requestAnimationFrame(() => { autosize(title); autosize(text); });
+  requestAnimationFrame(() => { autosize(title, true); autosize(text, true); });
 
   show(
     h('div', { class: 'bar' },
@@ -527,8 +534,8 @@ function refreshScreen() {
   // Открытый документ: подменяем текст, только если человек сейчас его не печатает.
   const ta = app.querySelector('.text');
   const title = app.querySelector('.title-input');
-  if (ta && document.activeElement !== ta && ta.value !== doc.text) { ta.value = doc.text; autosize(ta); }
-  if (title && document.activeElement !== title && title.value !== doc.title) { title.value = doc.title; autosize(title); }
+  if (ta && document.activeElement !== ta && ta.value !== doc.text) { ta.value = doc.text; autosize(ta, true); }
+  if (title && document.activeElement !== title && title.value !== doc.title) { title.value = doc.title; autosize(title, true); }
   paintStatus();
 }
 
