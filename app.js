@@ -161,7 +161,8 @@ function renderLibrary() {
     h('header', {},
       h('h1', {}, 'Тексты'),
       h('p', { class: 'meta' }, n ? `${n} ${plural(n, 'документ', 'документа', 'документов')}` : ''),
-      accountLine()),
+      accountLine(),
+      importButton()),
     h('ul', { class: 'list' }, sorted.map((d) => h('li', { class: 'row' },
       h('a', { class: 'open', href: `#/d/${d.id}` },
         h('span', { class: 'name' }, nameOf(d)),
@@ -181,6 +182,44 @@ function renderLibrary() {
       input,
       h('button', { class: 'plus', type: 'submit', 'aria-label': 'Создать' }, '+')),
   );
+}
+
+// ---------- Открыть файл: .docx (Word, Pages → Экспортировать → Word) или .txt ----------
+
+function importButton() {
+  const picker = h('input', {
+    type: 'file', accept: '.docx,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain',
+    multiple: true, hidden: true,
+    onchange: () => { const files = [...picker.files]; picker.value = ''; importFiles(files); },
+  });
+  return h('p', { class: 'meta import' },
+    h('button', { class: 'pill', type: 'button', onclick: () => picker.click() }, 'Открыть файл'),
+    ' Word (.docx) или .txt',
+    picker);
+}
+
+async function importFiles(files) {
+  const added = [];
+  const failed = [];
+  for (const file of files) {
+    const base = file.name.replace(/\.(docx|txt)$/i, '').trim();
+    try {
+      let title = '', text = '';
+      if (/\.docx$/i.test(file.name)) ({ title, text } = await Docx.read(file));
+      else if (/\.txt$/i.test(file.name) || file.type === 'text/plain') text = (await file.text()).replace(/\r\n?/g, '\n');
+      else throw new Error('нужен файл .docx или .txt');
+      const d = { id: uid(), title: title || base, text, createdAt: Date.now(), updatedAt: Date.now() };
+      works.push(d);
+      touch(d);
+      added.push(d);
+    } catch (e) {
+      failed.push(`«${file.name}»: ${e.message}`);
+    }
+  }
+  await flush();
+  if (failed.length) alert('Не получилось открыть:\n' + failed.join('\n'));
+  if (added.length === 1) location.hash = `#/d/${added[0].id}`;
+  else route();
 }
 
 async function removeDoc(d) {

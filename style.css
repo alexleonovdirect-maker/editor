@@ -150,8 +150,8 @@ h1, .title-input {
 }
 
 /* ---------- Google Диск ---------- */
-.account { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
-.account .pill { color: var(--text); }
+.account, .import { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
+.account .pill, .import .pill { color: var(--text); }
 .link { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .link:hover, .link:focus-visible { color: var(--text); }
 .status .link { font-size: inherit; }

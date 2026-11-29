@@ -144,5 +144,75 @@ const Docx = (() => {
     ]);
   }
 
-  return { build };
+  // ---------- Чтение .docx (из Word, Pages, Google Docs) ----------
+  // Берётся только текст: каждый абзац — строка. Оформление, картинки и сноски не переносятся.
+
+  async function unzipEntry(buf, wanted) {
+    const v = new DataView(buf);
+    let eocd = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
+      if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('это не файл Word (.docx)');
+    const count = v.getUint16(eocd + 10, true);
+    let p = v.getUint32(eocd + 16, true);
+    const dec = new TextDecoder();
+    for (let n = 0; n < count; n++) {
+      if (v.getUint32(p, true) !== 0x02014b50) break;
+      const method = v.getUint16(p + 10, true);
+      const size = v.getUint32(p + 20, true);
+      const nameLen = v.getUint16(p + 28, true);
+      const extraLen = v.getUint16(p + 30, true);
+      const commentLen = v.getUint16(p + 32, true);
+      const local = v.getUint32(p + 42, true);
+      const name = dec.decode(new Uint8Array(buf, p + 46, nameLen));
+      if (name === wanted) {
+        const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+        const data = new Uint8Array(buf, start, size);
+        if (method === 0) return dec.decode(data);
+        if (method !== 8) throw new Error('файл сжат неизвестным способом');
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return new Response(stream).text();
+      }
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    throw new Error('в файле нет текста документа');
+  }
+
+  const WNS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+  function paragraphText(p) {
+    let out = '';
+    const walk = (el) => {
+      for (const c of el.children) {
+        if (c.namespaceURI === WNS) {
+          if (c.localName === 't') out += c.textContent;
+          else if (c.localName === 'tab') out += '\t';
+          else if (c.localName === 'br' || c.localName === 'cr') out += '\n';
+          else if (c.localName === 'p' || c.localName === 'delText' || c.localName === 'instrText') continue;
+          else walk(c);
+        } else if (c.localName !== 'Fallback') walk(c);
+      }
+    };
+    walk(p);
+    return out;
+  }
+
+  // → { title, text }. title — первый абзац, если он оформлен как «Заголовок» (Title).
+  async function read(file) {
+    const xml = await unzipEntry(await file.arrayBuffer(), 'word/document.xml');
+    const dom = new DOMParser().parseFromString(xml, 'application/xml');
+    if (dom.getElementsByTagName('parsererror').length) throw new Error('файл повреждён');
+    // Пропускаем запасные копии надписей (mc:Fallback) и абзацы внутри других абзацев (текстовые рамки).
+    const nested = (p) => { for (let a = p.parentElement; a; a = a.parentElement) if (a.localName === 'Fallback' || (a.localName === 'p' && a.namespaceURI === WNS)) return true; return false; };
+    const paras = [...dom.getElementsByTagNameNS(WNS, 'p')].filter((p) => !nested(p));
+    let title = '';
+    const first = paras[0] && paras[0].getElementsByTagNameNS(WNS, 'pStyle')[0];
+    if (first && /^title$/i.test(first.getAttributeNS(WNS, 'val') || first.getAttribute('w:val') || '')) {
+      title = paragraphText(paras.shift()).trim();
+    }
+    return { title, text: paras.map(paragraphText).join('\n').replace(/\s+$/, '') };
+  }
+
+  return { build, read };
 })();

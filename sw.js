@@ -1,5 +1,5 @@
 // Кэш для работы без интернета. При изменении файлов увеличьте версию.
-const CACHE = 'editor-v3';
+const CACHE = 'editor-v4';
 const FILES = [
   './',
   'index.html',
