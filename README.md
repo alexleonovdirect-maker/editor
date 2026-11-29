@@ -59,6 +59,8 @@ python3 -m http.server 8091
 
 ## Установка на телефон
 
+Адрес Редактора: **https://alexleonovdirect-maker.github.io/editor/** (GitHub Pages, репозиторий `alexleonovdirect-maker/editor`).
+
 Как и у Планировщика: приложение нужно открыть по **https**, например через GitHub Pages.
 - **iPhone:** Safari → «Поделиться» → «На экран „Домой“».
 - **Android:** Chrome → ⋮ → «Установить приложение».
