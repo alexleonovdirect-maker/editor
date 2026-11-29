@@ -30,6 +30,8 @@ a { color: inherit; text-decoration: none; }
   padding: calc(env(safe-area-inset-top) + 40px) 24px calc(env(safe-area-inset-bottom) + 110px);
 }
 .screen.editing { padding-bottom: calc(env(safe-area-inset-bottom) + 48px); }
+/* На телефоне под текстом запас места: последняя строка может подняться над клавиатурой. */
+@media (pointer: coarse) { .screen.editing { padding-bottom: calc(env(safe-area-inset-bottom) + 60vh); } }
 
 /* ---------- Верхняя строка: назад и действия ---------- */
 .bar {

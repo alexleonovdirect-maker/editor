@@ -147,6 +147,45 @@ function autosize(ta) {
   window.scrollTo(0, y);
 }
 
+// Строка, где стоит курсор, держится в верхней части видимой области — над клавиатурой и строкой состояния.
+// Положение курсора меряем «зеркалом»: невидимым блоком с тем же текстом и той же шириной.
+const mirror = h('div', { 'aria-hidden': 'true' });
+Object.assign(mirror.style, { position: 'absolute', top: '0', left: '-9999px', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'normal' });
+let caretFrame = 0;
+const touchScreen = () => matchMedia('(pointer: coarse)').matches;
+
+function keepCaretVisible(ta) {
+  cancelAnimationFrame(caretFrame);
+  caretFrame = requestAnimationFrame(() => {
+    if (document.activeElement !== ta) return;
+    if (!mirror.isConnected) document.body.append(mirror);
+    const cs = getComputedStyle(ta);
+    Object.assign(mirror.style, { width: ta.clientWidth + 'px', font: cs.font, lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing, padding: cs.padding });
+    const mark = h('span', {}, '​');
+    mirror.replaceChildren(ta.value.slice(0, ta.selectionEnd), mark);
+    const lineH = mark.offsetHeight || 28;
+
+    const vv = window.visualViewport;
+    const viewH = vv ? vv.height : window.innerHeight;
+    const viewTop = vv ? vv.offsetTop : 0;
+    const status = app.querySelector('.status');
+    const bottomGap = (status ? status.offsetHeight : 0) + lineH * 3;
+    const caretY = ta.getBoundingClientRect().top + mark.offsetTop - viewTop;   // от верха видимой области
+
+    if (caretY + lineH > viewH - bottomGap || caretY < lineH) {
+      window.scrollBy(0, caretY - Math.round(viewH * 0.35));
+    }
+  });
+}
+
+if (window.visualViewport) {
+  // Клавиатура появилась или сменила высоту.
+  visualViewport.addEventListener('resize', () => {
+    const ta = document.activeElement;
+    if (ta && ta.classList && ta.classList.contains('text')) keepCaretVisible(ta);
+  });
+}
+
 // ---------- Экран: список документов ----------
 
 function renderLibrary() {
@@ -250,8 +289,12 @@ function renderEditor(doc) {
       doc.text = text.value;
       words.textContent = wordsLabel(countWords(doc.text));
       autosize(text);
+      keepCaretVisible(text);
       touch(doc);
     },
+    // На телефоне при касании текста выезжает клавиатура — поднимаем строку сразу и после того, как она выехала.
+    onfocus: () => { if (touchScreen()) { keepCaretVisible(text); setTimeout(() => keepCaretVisible(text), 350); } },
+    onclick: () => { if (touchScreen()) keepCaretVisible(text); },
   });
 
   const title = h('textarea', {
