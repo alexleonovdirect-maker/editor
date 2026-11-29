@@ -178,9 +178,12 @@ function keepCaretVisible(ta) {
     const bottom = viewH - (status ? status.offsetHeight : 0) - Math.round(lineH * 0.5);  // нижняя граница видимого
     const caretY = ta.getBoundingClientRect().top + mark.offsetTop - viewTop;            // от верха видимой области
 
+    const bar = app.querySelector('.bar');
+    const top = Math.max(0, bar ? bar.getBoundingClientRect().bottom - viewTop : 0) + Math.round(lineH * 0.5); // под верхней строкой
+
     let shift = 0;
     if (caretY + lineH > bottom) shift = caretY + lineH - bottom;     // строка ушла вниз — подтянуть ровно до границы
-    else if (caretY < lineH) shift = caretY - lineH;                 // ушла вверх за экран
+    else if (caretY < top) shift = caretY - top;                     // ушла вверх под верхнюю строку
     if (Math.abs(shift) >= 1) window.scrollBy(0, Math.round(shift));
   });
 }
