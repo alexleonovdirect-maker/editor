@@ -331,8 +331,18 @@ const tombstones = () => { try { return JSON.parse(localStorage.getItem(TRASH_KE
 const saveTombstones = (ids) => { try { localStorage.setItem(TRASH_KEY, JSON.stringify(ids)); } catch (e) {} };
 const addTombstone = (id) => saveTombstones([...new Set([...tombstones(), id])]);
 
-const driveName = (doc) => fileName(doc) + '.txt';
-const titleFromName = (name) => { const t = name.replace(/\.txt$/i, '').trim(); return t === 'Без названия' ? '' : t; };
+// На Диске каждый документ — файл Word «Название.docx» (его открывают Pages, Word и Google Документы).
+// Ранние версии писали .txt: такие файлы читаются как раньше и при следующей отправке становятся .docx.
+const driveName = (doc) => fileName(doc) + '.docx';
+const driveBody = (title, text) => Docx.build(title.trim(), text);
+const isDocx = (f) => /\.docx$/i.test(f.name) || /wordprocessingml/.test(f.mimeType || '');
+const titleFromName = (name) => { const t = name.replace(/\.(txt|docx)$/i, '').trim(); return t === 'Без названия' ? '' : t; };
+
+async function readRemote(f) {
+  const blob = await Drive.read(f.id);
+  if (isDocx(f)) return (await Docx.read(blob)).text;
+  return new TextDecoder('utf-8').decode(await blob.arrayBuffer());
+}
 
 function setSync(st) { syncState = st; paintStatus(); }
 
@@ -376,6 +386,7 @@ async function push() {
 
   for (const doc of works.filter((d) => d.dirty || !d.driveId)) {
     const title = doc.title, text = doc.text, name = driveName(doc);
+    const body = driveBody(title, text);
     let f;
     if (doc.driveId) {
       const m = await Drive.meta(doc.driveId);
@@ -384,9 +395,9 @@ async function push() {
         again = true;
         continue;
       }
-      f = m && !m.trashed ? await Drive.update(doc.driveId, name, text) : await Drive.create(folderId, name, text);
+      f = m && !m.trashed ? await Drive.update(doc.driveId, name, body) : await Drive.create(folderId, name, body);
     } else {
-      f = await Drive.create(folderId, name, text);
+      f = await Drive.create(folderId, name, body);
       changed = true;
     }
     if (!works.includes(doc)) { await Drive.trash(f.id); continue; }   // документ удалили, пока шла загрузка
@@ -412,8 +423,18 @@ async function fullSync() {
 
   for (const f of remote) {
     const doc = works.find((d) => d.driveId === f.id);
-    if (doc && doc.driveModified === f.modifiedTime) continue;
-    const text = await Drive.read(f.id);
+    if (doc && doc.driveModified === f.modifiedTime) {
+      // Старый .txt без новых правок — переотправим, и он станет .docx.
+      if (!isDocx(f) && !doc.dirty) { doc.dirty = true; await persistQuiet(doc); }
+      continue;
+    }
+    let text;
+    try {
+      text = await readRemote(f);
+    } catch (e) {
+      if (e instanceof Error && 'status' in e) throw e;   // ошибка связи с Диском
+      continue;                                          // файл не читается (повреждён) — не трогаем его
+    }
     const at = Date.parse(f.modifiedTime) || Date.now();
     if (!doc) {
       const d = { id: uid(), title: titleFromName(f.name), text, createdAt: at, updatedAt: at, driveId: f.id, driveModified: f.modifiedTime, dirty: false };

@@ -38,8 +38,9 @@ function backup() {
       f.makeCopy(name, target);
       added++;
     } else if (f.getLastUpdated() > copy.getLastUpdated()) {
-      // Прежний текст копии остаётся в «Истории версий» файла на Google Диске.
-      copy.setContent(f.getBlob().getDataAsString('UTF-8'));
+      // Прежняя копия уходит в корзину второго аккаунта (там она хранится 30 дней), на её место — свежая.
+      copy.setTrashed(true);
+      f.makeCopy(name, target);
       updated++;
     }
   }

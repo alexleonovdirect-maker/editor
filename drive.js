@@ -100,7 +100,7 @@ const Drive = (() => {
   }
 
   const q = (s) => encodeURIComponent(s);
-  const FIELDS = 'id,name,modifiedTime,trashed';
+  const FIELDS = 'id,name,mimeType,modifiedTime,trashed';
 
   // Папка «Редактор». created = true, если её пришлось создать заново (например, её удалили на Диске).
   async function folder() {
@@ -149,30 +149,36 @@ const Drive = (() => {
     }
   }
 
+  // Содержимое файла как Blob (и .docx, и .txt).
   async function read(id) {
-    const buf = await (await call(`${API}/files/${id}?alt=media`)).arrayBuffer();
-    return new TextDecoder('utf-8').decode(buf);
+    return (await call(`${API}/files/${id}?alt=media`)).blob();
   }
 
-  function multipart(metadata, text) {
+  // data — Blob (например, .docx) с заданным типом.
+  function multipart(metadata, data) {
     const b = 'editor' + Math.random().toString(36).slice(2);
     return {
       headers: { 'Content-Type': `multipart/related; boundary=${b}` },
-      body: `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-        `--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}\r\n--${b}--`,
+      body: new Blob([
+        `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
+        `--${b}\r\nContent-Type: ${data.type || 'application/octet-stream'}\r\n\r\n`,
+        data,
+        `\r\n--${b}--`,
+      ]),
     };
   }
 
-  async function create(folderId, name, text) {
+  async function create(folderId, name, data) {
     const r = await call(`${UPLOAD}/files?uploadType=multipart&fields=${FIELDS}`, {
-      method: 'POST', ...multipart({ name, parents: [folderId], mimeType: 'text/plain' }, text),
+      method: 'POST', ...multipart({ name, parents: [folderId], mimeType: data.type }, data),
     });
     return r.json();
   }
 
-  async function update(id, name, text) {
+  // Меняет и содержимое, и имя, и тип (так старые .txt становятся .docx).
+  async function update(id, name, data) {
     const r = await call(`${UPLOAD}/files/${id}?uploadType=multipart&fields=${FIELDS}`, {
-      method: 'PATCH', ...multipart({ name }, text),
+      method: 'PATCH', ...multipart({ name, mimeType: data.type }, data),
     });
     return r.json();
   }
